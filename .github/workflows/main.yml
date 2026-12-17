@@ -1,7 +1,12 @@
 {
   "name": "Package Roblox App",
   "on": {
-    "workflow_dispatch": {}
+    "workflow_dispatch": {},
+    "schedule": [
+      {
+        "cron": "0 12 * * *"
+      }
+    ]
   },
   "jobs": {
     "package": {
@@ -9,7 +14,7 @@
       "steps": [
         {
           "name": "Fetch and Zip RobloxPlayer",
-          "run": "VERSION=$(curl -fsSL \"https://clientsettingscdn.roblox.com/v2/client-version/MacPlayer\" | python3 -c \"import sys, json; print(json.load(sys.stdin)['clientVersionUpload'])\") && curl -fL \"https://setup.rbxcdn.com/mac/arm64/$VERSION-RobloxPlayer.zip\" -o RobloxPlayer.zip && unzip -q RobloxPlayer.zip && ditto -c -k --sequesterRsrc --keepParent RobloxPlayer.app Roblox-Mac.zip"
+          "run": "VERSION=$(curl -fsSL \"https://clientsettings.roblox.com/v2/client-version/MacPlayer\" | python3 -c \"import sys, json; print(json.load(sys.stdin)['clientVersionUpload'])\") && echo \"Fetched version: $VERSION\" && curl -fL \"https://setup.rbxcdn.com/mac/arm64/$VERSION-RobloxPlayer.zip\" -o RobloxPlayer.zip && unzip -q RobloxPlayer.zip && ditto -c -k --sequesterRsrc --keepParent RobloxPlayer.app Roblox-Mac.zip"
         },
         {
           "name": "Upload Zipped App",
@@ -23,4 +28,3 @@
     }
   }
 }
-
