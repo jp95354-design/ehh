@@ -1,3 +1,4 @@
+
 {
   "name": "Package Roblox App",
   "on": {
@@ -26,7 +27,11 @@
         {
           "id": "check",
           "name": "Check Roblox Version",
-          "run": "LATEST=$(curl -fsSL --retry 3 --retry-delay 5 \"https://clientsettings.roblox.com/v2/client-version/MacPlayer\" | python3 -c \"import sys, json; print(json.load(sys.stdin)['clientVersionUpload'])\") && CURRENT=$(cat .last-version 2>/dev/null || echo none) && echo \"version=$LATEST\" >> $GITHUB_OUTPUT && if [ \"$LATEST\" != \"$CURRENT\" ] || [ \"${{ github.event_name }}\" = \"workflow_dispatch\" ]; then echo \"changed=true\" >> $GITHUB_OUTPUT; else echo \"changed=false\" >> $GITHUB_OUTPUT; fi"
+          "shell": "bash",
+          "env": {
+            "EVENT_NAME": "${{ github.event_name }}"
+          },
+          "run": "set -euo pipefail\nLATEST=$(curl -fsSL --retry 3 --retry-delay 5 \"https://clientsettings.roblox.com/v2/client-version/MacPlayer\" | python3 -c \"import sys,json; print(json.load(sys.stdin)['clientVersionUpload'])\")\nCURRENT=$(cat .last-version 2>/dev/null || echo none)\necho \"version=$LATEST\" >> \"$GITHUB_OUTPUT\"\nif [[ \"$LATEST\" != \"$CURRENT\" || \"$EVENT_NAME\" == \"workflow_dispatch\" ]]; then\n  echo \"changed=true\" >> \"$GITHUB_OUTPUT\"\nelse\n  echo \"changed=false\" >> \"$GITHUB_OUTPUT\"\nfi"
         }
       ]
     },
@@ -39,20 +44,30 @@
           "uses": "actions/checkout@v4"
         },
         {
-          "name": "Fetch and Zip RobloxPlayer (with Retries)",
-          "run": "VERSION=\"${{ needs.check-version.outputs.version }}\" && for i in 1 2 3; do curl -fL --retry 3 --retry-delay 5 \"https://setup.rbxcdn.com/mac/arm64/$VERSION-RobloxPlayer.zip\" -o RobloxPlayer.zip && unzip -tq RobloxPlayer.zip && break || (echo \"Attempt $i failed, retrying in 10s...\" && rm -f RobloxPlayer.zip && sleep 10); done && unzip -q RobloxPlayer.zip && ditto -c -k --sequesterRsrc --keepParent RobloxPlayer.app Roblox-Mac.zip"
+          "name": "Fetch and Package Roblox",
+          "shell": "bash",
+          "env": {
+            "VERSION": "${{ needs.check-version.outputs.version }}"
+          },
+          "run": "set -euo pipefail\necho \"Downloading Roblox version: $VERSION\"\nDOWNLOADED=false\nfor attempt in 1 2 3; do\n  if curl -fL --retry 3 --retry-delay 5 \"https://setup.rbxcdn.com/mac/arm64/${VERSION}-RobloxPlayer.zip\" -o RobloxPlayer.zip && unzip -tq RobloxPlayer.zip; then\n    DOWNLOADED=true\n    break\n  fi\n  echo \"Download attempt $attempt failed.\"\n  rm -f RobloxPlayer.zip\n  sleep 10\ndone\nif [[ \"$DOWNLOADED\" != \"true\" ]]; then\n  echo \"ERROR: Roblox download failed after all attempts.\"\n  exit 1\nfi\nunzip -q RobloxPlayer.zip\nif [[ ! -d \"RobloxPlayer.app\" ]]; then\n  echo \"ERROR: RobloxPlayer.app was not found.\"\n  find . -maxdepth 3 -name \"*.app\"\n  exit 1\nfi\nditto -c -k --sequesterRsrc --keepParent RobloxPlayer.app Roblox-Mac.zip\nunzip -tq Roblox-Mac.zip\necho \"Roblox package created successfully.\""
         },
         {
           "name": "Upload Zipped App",
           "uses": "actions/upload-artifact@v4",
           "with": {
             "name": "Roblox-Mac",
-            "path": "Roblox-Mac.zip"
+            "path": "Roblox-Mac.zip",
+            "if-no-files-found": "error",
+            "retention-days": 30
           }
         },
         {
           "name": "Record Packaged Version",
-          "run": "VERSION=\"${{ needs.check-version.outputs.version }}\" && echo \"$VERSION\" > .last-version && git config user.name \"github-actions\" && git config user.email \"actions@github.com\" && git add .last-version && (git diff --cached --quiet || git commit -m \"Update version to $VERSION\" && git push)"
+          "shell": "bash",
+          "env": {
+            "VERSION": "${{ needs.check-version.outputs.version }}"
+          },
+          "run": "set -euo pipefail\necho \"$VERSION\" > .last-version\ngit config user.name \"github-actions\"\ngit config user.email \"actions@github.com\"\ngit add .last-version\nif ! git diff --cached --quiet; then\n  git commit -m \"Update Roblox version to $VERSION\"\n  git push\nfi"
         }
       ]
     },
@@ -65,11 +80,11 @@
       "runs-on": "ubuntu-latest",
       "steps": [
         {
-          "name": "Re-run Failed Workflow Automatically",
+          "name": "Retry Failed Workflow",
           "env": {
             "GH_TOKEN": "${{ github.token }}"
           },
-          "run": "sleep 15 && gh run rerun ${{ github.run_id }} --failed --repo ${{ github.repository }}"
+          "run": "sleep 15\ngh run rerun \"$GITHUB_RUN_ID\" --failed --repo \"$GITHUB_REPOSITORY\""
         }
       ]
     }
